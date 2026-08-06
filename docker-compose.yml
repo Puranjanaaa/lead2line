@@ -1,0 +1,17 @@
+services:
+  mock-dataverse:
+    build: .
+    command: ["uvicorn", "mock_dataverse.server:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+
+  api:
+    build: .
+    command: ["uvicorn", "churn_retention.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      CHURN_DATAVERSE_BASE_URL: "http://mock-dataverse:8001"
+      CHURN_USE_MOCK_AUTH: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mock-dataverse

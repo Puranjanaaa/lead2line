@@ -1,0 +1,102 @@
+{
+  "_comment": "Reference export of the Power Automate cloud flow this project assumes downstream. It is intentionally NOT executed by any code here -- see docs/architecture.md for why the split is: Python service owns the data write-back + Task creation (system-of-record operations, unit-tested, source-controlled), while Power Automate owns the human notification step (owned by the business, editable without a deploy). Import via Power Automate > My flows > Import > Import Package, after updating the Dataverse and Teams connection references for the target environment.",
+  "name": "Notify Account Manager - High Churn Risk Contact",
+  "properties": {
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "triggers": {
+        "When_a_row_is_added_or_modified": {
+          "type": "OpenApiConnectionWebhook",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "SubscribeWebhookTrigger",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "subscriptionRequest/message": 3,
+              "subscriptionRequest/entityname": "contact",
+              "subscriptionRequest/scope": "Organization",
+              "subscriptionRequest/filteringattributes": "cre1_churnriskband"
+            }
+          },
+          "conditions": [
+            {
+              "expression": "@equals(triggerOutputs()?['body/cre1_churnriskband'], 3)"
+            }
+          ]
+        }
+      },
+      "actions": {
+        "Get_owning_account_manager": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "GetItem",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "entityName": "systemusers",
+              "recordId": "@triggerOutputs()?['body/_ownerid_value']"
+            }
+          }
+        },
+        "Post_adaptive_card_in_Teams": {
+          "type": "OpenApiConnection",
+          "runAfter": {
+            "Get_owning_account_manager": ["Succeeded"]
+          },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "PostCardForUser",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "recipient": "@body('Get_owning_account_manager')?['internalemailaddress']",
+              "messageBody": {
+                "type": "AdaptiveCard",
+                "body": [
+                  {
+                    "type": "TextBlock",
+                    "size": "Medium",
+                    "weight": "Bolder",
+                    "text": "High churn risk: @{triggerOutputs()?['body/fullname']}"
+                  },
+                  {
+                    "type": "TextBlock",
+                    "text": "Risk score: @{triggerOutputs()?['body/cre1_churnriskscore']} (model @{triggerOutputs()?['body/cre1_churnmodelversion']}). A retention Task has been logged on the contact record.",
+                    "wrap": true
+                  }
+                ],
+                "actions": [
+                  {
+                    "type": "Action.OpenUrl",
+                    "title": "Open contact record",
+                    "url": "@{concat(variables('environmentUrl'), '/main.aspx?etn=contact&id=', triggerOutputs()?['body/contactid'], '&pagetype=entityrecord')}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "connectionName": "REPLACE_WITH_ENVIRONMENT_DATAVERSE_CONNECTION",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+      },
+      "shared_teams": {
+        "connectionName": "REPLACE_WITH_ENVIRONMENT_TEAMS_CONNECTION",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_teams"
+      }
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
